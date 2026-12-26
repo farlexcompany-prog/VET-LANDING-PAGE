@@ -6,6 +6,7 @@ const FARLEX_STORAGE_DIR = FARLEX_ROOT . '/storage';
 const FARLEX_PRODUCTS_FILE = FARLEX_STORAGE_DIR . '/products.json';
 const FARLEX_INQUIRIES_FILE = FARLEX_STORAGE_DIR . '/inquiries.json';
 const FARLEX_ADMIN_FILE = FARLEX_STORAGE_DIR . '/admin.json';
+const FARLEX_ADMIN_USERS_FILE = FARLEX_STORAGE_DIR . '/admin_users.json';
 const FARLEX_UPLOAD_DIR = FARLEX_ROOT . '/uploads/products';
 const FARLEX_UPLOAD_URL = 'uploads/products/';
 
@@ -332,7 +333,141 @@ function farlex_delete_inquiry(string $id): bool
     return farlex_write_json(FARLEX_INQUIRIES_FILE, $next);
 }
 
-// --- Session, Auth & CSRF Helpers ---
+// --- Multi-Admin Users, Roles, Auth & CSRF Helpers ---
+
+function farlex_get_admin_users(): array
+{
+    farlex_ensure_dir(FARLEX_STORAGE_DIR);
+    if (is_file(FARLEX_ADMIN_USERS_FILE)) {
+        $users = farlex_read_json(FARLEX_ADMIN_USERS_FILE);
+        if (!empty($users)) {
+            return $users;
+        }
+    }
+
+    // Migrate cleanly from legacy single-admin storage/admin.json if present
+    $legacy = farlex_read_json(FARLEX_ADMIN_FILE);
+    $username = !empty($legacy['username']) ? (string) $legacy['username'] : 'admin';
+    $hash = !empty($legacy['password_hash']) ? (string) $legacy['password_hash'] : password_hash('Farlex@2026', PASSWORD_DEFAULT);
+    $now = gmdate('c');
+
+    $users = [
+        [
+            'id' => 'usr-001',
+            'username' => $username,
+            'full_name' => 'Super Administrator',
+            'role' => 'super_admin',
+            'password_hash' => $hash,
+            'active' => true,
+            'created_at' => $now,
+            'last_login_at' => '',
+        ],
+    ];
+    farlex_write_json(FARLEX_ADMIN_USERS_FILE, $users);
+    return $users;
+}
+
+function farlex_save_admin_users(array $users): bool
+{
+    return farlex_write_json(FARLEX_ADMIN_USERS_FILE, array_values($users));
+}
+
+function farlex_find_admin_user_by_username(string $username): ?array
+{
+    $needle = strtolower(trim($username));
+    foreach (farlex_get_admin_users() as $u) {
+        if (strtolower((string) ($u['username'] ?? '')) === $needle) {
+            return $u;
+        }
+    }
+    return null;
+}
+
+function farlex_find_admin_user_by_id(string $id): ?array
+{
+    foreach (farlex_get_admin_users() as $u) {
+        if (($u['id'] ?? '') === $id) {
+            return $u;
+        }
+    }
+    return null;
+}
+
+function farlex_create_admin_user(string $username, string $fullName, string $password, string $role = 'editor'): array
+{
+    $cleanUser = strtolower(trim($username));
+    if (!preg_match('/^[a-z0-9._-]{3,32}$/', $cleanUser)) {
+        throw new RuntimeException('Username must be 3–32 characters using letters, numbers, dots, underscores, or hyphens.');
+    }
+    if (strlen($password) < 8) {
+        throw new RuntimeException('Password must be at least 8 characters long.');
+    }
+    if (farlex_find_admin_user_by_username($cleanUser) !== null) {
+        throw new RuntimeException('That admin username already exists.');
+    }
+    $validRole = $role === 'super_admin' ? 'super_admin' : 'editor';
+    $user = [
+        'id' => 'usr-' . bin2hex(random_bytes(4)),
+        'username' => $cleanUser,
+        'full_name' => trim($fullName) !== '' ? trim($fullName) : $cleanUser,
+        'role' => $validRole,
+        'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+        'active' => true,
+        'created_at' => gmdate('c'),
+        'last_login_at' => '',
+    ];
+    $users = farlex_get_admin_users();
+    $users[] = $user;
+    farlex_save_admin_users($users);
+    return $user;
+}
+
+function farlex_update_admin_user_login(string $id): void
+{
+    $users = farlex_get_admin_users();
+    foreach ($users as &$u) {
+        if (($u['id'] ?? '') === $id) {
+            $u['last_login_at'] = gmdate('c');
+            break;
+        }
+    }
+    unset($u);
+    farlex_save_admin_users($users);
+}
+
+function farlex_update_admin_user_password(string $id, string $newPassword): bool
+{
+    $users = farlex_get_admin_users();
+    $found = false;
+    foreach ($users as &$u) {
+        if (($u['id'] ?? '') === $id) {
+            $u['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
+            $found = true;
+            break;
+        }
+    }
+    unset($u);
+    if (!$found) {
+        return false;
+    }
+    return farlex_save_admin_users($users);
+}
+
+function farlex_get_admin_credentials(): array
+{
+    $users = farlex_get_admin_users();
+    return $users[0];
+}
+
+function farlex_update_admin_password(string $newPassword): bool
+{
+    $current = farlex_current_admin_user();
+    if ($current !== null) {
+        return farlex_update_admin_user_password((string) $current['id'], $newPassword);
+    }
+    $first = farlex_get_admin_credentials();
+    return farlex_update_admin_user_password((string) $first['id'], $newPassword);
+}
 
 function farlex_start_session(): void
 {
@@ -345,42 +480,39 @@ function farlex_start_session(): void
     }
 }
 
-function farlex_get_admin_credentials(): array
+function farlex_current_admin_user(): ?array
 {
-    farlex_ensure_dir(FARLEX_STORAGE_DIR);
-    if (!is_file(FARLEX_ADMIN_FILE)) {
-        $creds = [
-            'username' => 'admin',
-            'password_hash' => password_hash('Farlex@2026', PASSWORD_DEFAULT),
-            'updated_at' => gmdate('c'),
-        ];
-        farlex_write_json(FARLEX_ADMIN_FILE, $creds);
-        return $creds;
+    farlex_start_session();
+    if (empty($_SESSION['farlex_admin_auth'])) {
+        return null;
     }
-    $creds = farlex_read_json(FARLEX_ADMIN_FILE);
-    if (empty($creds['username']) || empty($creds['password_hash'])) {
-        $creds = [
-            'username' => 'admin',
-            'password_hash' => password_hash('Farlex@2026', PASSWORD_DEFAULT),
-            'updated_at' => gmdate('c'),
-        ];
-        farlex_write_json(FARLEX_ADMIN_FILE, $creds);
+    $uid = (string) ($_SESSION['farlex_admin_id'] ?? '');
+    if ($uid !== '') {
+        $u = farlex_find_admin_user_by_id($uid);
+        if ($u !== null && !empty($u['active'])) {
+            return $u;
+        }
+        return null;
     }
-    return $creds;
-}
-
-function farlex_update_admin_password(string $newPassword): bool
-{
-    $creds = farlex_get_admin_credentials();
-    $creds['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
-    $creds['updated_at'] = gmdate('c');
-    return farlex_write_json(FARLEX_ADMIN_FILE, $creds);
+    $uname = (string) ($_SESSION['farlex_admin_user'] ?? '');
+    if ($uname !== '') {
+        $u = farlex_find_admin_user_by_username($uname);
+        if ($u !== null && !empty($u['active'])) {
+            return $u;
+        }
+    }
+    return null;
 }
 
 function farlex_is_admin_logged_in(): bool
 {
-    farlex_start_session();
-    return !empty($_SESSION['farlex_admin_auth']) && $_SESSION['farlex_admin_auth'] === true;
+    return farlex_current_admin_user() !== null;
+}
+
+function farlex_is_super_admin(): bool
+{
+    $u = farlex_current_admin_user();
+    return $u !== null && ($u['role'] ?? '') === 'super_admin';
 }
 
 function farlex_require_admin(): void
@@ -389,6 +521,221 @@ function farlex_require_admin(): void
         header('Location: login.php');
         exit;
     }
+}
+
+function farlex_require_super_admin(): void
+{
+    farlex_require_admin();
+    if (!farlex_is_super_admin()) {
+        farlex_flash('error', 'Only Super Admin accounts can manage admin users and access permissions.');
+        header('Location: index.php');
+        exit;
+    }
+}
+
+function farlex_count_active_super_admins(array $users): int
+{
+    return count(array_filter(
+        $users,
+        static fn(array $u): bool => ($u['role'] ?? '') === 'super_admin' && !empty($u['active'])
+    ));
+}
+
+// --- CSV Sheet Import / Export Helpers ---
+
+function farlex_normalize_csv_header(string $header): string
+{
+    $h = preg_replace('/^\xEF\xBB\xBF/', '', $header) ?? $header;
+    $h = strtolower(trim($h));
+    $h = preg_replace('/[^a-z0-9]+/', '_', $h) ?? $h;
+    $h = trim($h, '_');
+
+    $aliases = [
+        'product' => 'name',
+        'product_name' => 'name',
+        'brand' => 'name',
+        'brand_name' => 'name',
+        'title' => 'name',
+        'cat' => 'category',
+        'range' => 'category',
+        'packing' => 'pack',
+        'pack_size' => 'pack',
+        'size' => 'pack',
+        'composition' => 'comp',
+        'salt' => 'comp',
+        'ingredients' => 'comp',
+        'formula' => 'comp',
+        'indications' => 'uses',
+        'usage' => 'uses',
+        'benefits' => 'uses',
+        'indications_uses' => 'uses',
+        'details' => 'description',
+        'full_description' => 'description',
+        'dosage' => 'description',
+        'image_url' => 'image',
+        'photo' => 'image',
+        'img' => 'image',
+        'url_slug' => 'slug',
+        'visibility' => 'status',
+    ];
+    return $aliases[$h] ?? $h;
+}
+
+function farlex_bool_from_csv(string $value): bool
+{
+    $v = strtolower(trim($value));
+    return in_array($v, ['1', 'true', 'yes', 'y', 'featured', 'on'], true);
+}
+
+/**
+ * Parses an uploaded CSV file into normalized product rows + error report.
+ */
+function farlex_parse_products_csv(string $filePath): array
+{
+    $handle = @fopen($filePath, 'r');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to read the uploaded CSV file.');
+    }
+
+    $validCategories = array_column(farlex_get_categories(), 'id');
+    $catMapLower = [];
+    foreach ($validCategories as $vc) {
+        $catMapLower[strtolower($vc)] = $vc;
+    }
+
+    $rows = [];
+    $errors = [];
+    try {
+        $rawHeaders = fgetcsv($handle, 0, ',', '"', '');
+        if (!is_array($rawHeaders) || empty($rawHeaders)) {
+            throw new RuntimeException('CSV file is empty or missing a header row.');
+        }
+
+        $headers = array_map(static fn($h): string => farlex_normalize_csv_header((string) $h), $rawHeaders);
+        if (!in_array('name', $headers, true)) {
+            throw new RuntimeException('CSV must contain a "name" (or "Product Name") column.');
+        }
+
+        $lineNum = 1;
+        while (($raw = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+            $lineNum++;
+            // Skip completely blank lines
+            if ($raw === [null] || count(array_filter($raw, static fn($c): bool => trim((string) $c) !== '')) === 0) {
+                continue;
+            }
+
+            $assoc = [];
+            foreach ($headers as $idx => $key) {
+                if ($key === '') {
+                    continue;
+                }
+                $assoc[$key] = trim((string) ($raw[$idx] ?? ''));
+            }
+
+            $name = $assoc['name'] ?? '';
+            if ($name === '') {
+                $errors[] = "Row {$lineNum}: Missing product name (skipped).";
+                continue;
+            }
+
+            $rawCat = $assoc['category'] ?? 'Feed Liquid';
+            $category = $catMapLower[strtolower($rawCat)] ?? ($rawCat !== '' ? $rawCat : 'Feed Liquid');
+            if (!in_array($category, $validCategories, true)) {
+                $category = $validCategories[0] ?? 'Feed Liquid';
+            }
+
+            $comp = $assoc['comp'] ?? '';
+            $pack = $assoc['pack'] ?? '';
+            $statusRaw = strtolower($assoc['status'] ?? 'published');
+            $status = in_array($statusRaw, ['draft', 'hidden', 'unpublished', '0'], true) ? 'draft' : 'published';
+
+            $rows[] = [
+                'line' => $lineNum,
+                'name' => $name,
+                'slug' => $assoc['slug'] ?? '',
+                'category' => $category,
+                'comp' => $comp,
+                'uses' => $assoc['uses'] ?? '',
+                'pack' => $pack,
+                'description' => $assoc['description'] ?? '',
+                'image' => $assoc['image'] ?? '',
+                'featured' => farlex_bool_from_csv($assoc['featured'] ?? ''),
+                'status' => $status,
+            ];
+        }
+    } finally {
+        fclose($handle);
+    }
+
+    return ['rows' => $rows, 'errors' => $errors];
+}
+
+/**
+ * Bulk-imports normalized rows into storage/products.json.
+ * $mode: 'skip' | 'update' | 'create'
+ */
+function farlex_bulk_import_products(array $rows, string $mode = 'update'): array
+{
+    $added = 0;
+    $updated = 0;
+    $skipped = 0;
+
+    foreach ($rows as $row) {
+        $name = trim((string) ($row['name'] ?? ''));
+        if ($name === '') {
+            $skipped++;
+            continue;
+        }
+        $targetSlug = trim((string) ($row['slug'] ?? '')) !== ''
+            ? farlex_slugify((string) $row['slug'])
+            : farlex_slugify($name);
+
+        $existing = null;
+        if ($mode !== 'create') {
+            foreach (farlex_get_all_products() as $p) {
+                if (strtolower((string) ($p['name'] ?? '')) === strtolower($name) || ($p['slug'] ?? '') === $targetSlug) {
+                    $existing = $p;
+                    break;
+                }
+            }
+        }
+
+        if ($existing !== null) {
+            if ($mode === 'skip') {
+                $skipped++;
+                continue;
+            }
+            farlex_save_product([
+                'name' => $name,
+                'slug' => $targetSlug,
+                'category' => (string) ($row['category'] ?? $existing['category']),
+                'comp' => (string) ($row['comp'] !== '' ? $row['comp'] : $existing['comp']),
+                'uses' => (string) ($row['uses'] !== '' ? $row['uses'] : $existing['uses']),
+                'pack' => (string) ($row['pack'] !== '' ? $row['pack'] : $existing['pack']),
+                'description' => (string) ($row['description'] !== '' ? $row['description'] : ($existing['description'] ?? '')),
+                'image' => (string) ($row['image'] !== '' ? $row['image'] : ($existing['image'] ?? '')),
+                'featured' => (bool) ($row['featured'] ?? false),
+                'status' => ($row['status'] ?? 'published') === 'draft' ? 'draft' : 'published',
+            ], (string) $existing['id']);
+            $updated++;
+        } else {
+            farlex_save_product([
+                'name' => $name,
+                'slug' => $targetSlug,
+                'category' => (string) ($row['category'] ?? 'Feed Liquid'),
+                'comp' => (string) ($row['comp'] ?? ''),
+                'uses' => (string) ($row['uses'] ?? ''),
+                'pack' => (string) ($row['pack'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''),
+                'image' => (string) ($row['image'] ?? ''),
+                'featured' => (bool) ($row['featured'] ?? false),
+                'status' => ($row['status'] ?? 'published') === 'draft' ? 'draft' : 'published',
+            ]);
+            $added++;
+        }
+    }
+
+    return ['added' => $added, 'updated' => $updated, 'skipped' => $skipped];
 }
 
 function farlex_csrf_token(): string

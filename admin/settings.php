@@ -13,17 +13,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $current = (string) ($_POST['current_password'] ?? '');
         $new = (string) ($_POST['new_password'] ?? '');
         $confirm = (string) ($_POST['confirm_password'] ?? '');
-        $creds = farlex_get_admin_credentials();
+        $me = farlex_current_admin_user();
 
-        if (!password_verify($current, (string) $creds['password_hash'])) {
+        if ($me === null || !password_verify($current, (string) ($me['password_hash'] ?? ''))) {
             $error = 'Current password is incorrect.';
         } elseif (strlen($new) < 8) {
             $error = 'New password must be at least 8 characters long.';
         } elseif ($new !== $confirm) {
             $error = 'New passwords do not match.';
         } else {
-            farlex_update_admin_password($new);
-            farlex_flash('success', 'Admin password updated successfully.');
+            farlex_update_admin_user_password((string) $me['id'], $new);
+            farlex_flash('success', 'Your password has been updated successfully.');
             header('Location: settings.php');
             exit;
         }
@@ -32,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $products = farlex_get_all_products();
 $inquiries = farlex_get_inquiries();
+$users = farlex_get_admin_users();
 $csrf = farlex_csrf_token();
 
 admin_render_header('CMS Settings', 'settings');
@@ -79,6 +80,10 @@ admin_render_header('CMS Settings', 'settings');
             <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
                 <span class="font-bold text-slate-600">Inquiries Log</span>
                 <span class="font-mono text-forest font-bold">storage/inquiries.json (<?= count($inquiries) ?>)</span>
+            </div>
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span class="font-bold text-slate-600">Admin Users</span>
+                <span class="font-mono text-forest font-bold">storage/admin_users.json (<?= count($users) ?>)</span>
             </div>
             <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
                 <span class="font-bold text-slate-600">Uploads Folder</span>

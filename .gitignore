@@ -1,5 +1,6 @@
 # Runtime & sensitive CMS data
 storage/admin.json
+storage/admin_users.json
 storage/inquiries.json
 storage/sessions/
 

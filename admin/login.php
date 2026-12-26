@@ -18,16 +18,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!farlex_verify_csrf(is_string($token) ? $token : null)) {
         $error = 'Security token expired. Please refresh and try again.';
     } else {
-        $creds = farlex_get_admin_credentials();
-        if (hash_equals((string) $creds['username'], $username) && password_verify($password, (string) $creds['password_hash'])) {
+        $user = farlex_find_admin_user_by_username($username);
+        if ($user === null || !password_verify($password, (string) ($user['password_hash'] ?? ''))) {
+            $error = 'Invalid username or password.';
+        } elseif (empty($user['active'])) {
+            $error = 'This admin account has been deactivated. Contact a Super Admin.';
+        } else {
             session_regenerate_id(true);
             $_SESSION['farlex_admin_auth'] = true;
-            $_SESSION['farlex_admin_user'] = $username;
-            farlex_flash('success', 'Welcome back to Farlex Animal Health Admin CMS.');
+            $_SESSION['farlex_admin_id'] = (string) $user['id'];
+            $_SESSION['farlex_admin_user'] = (string) $user['username'];
+            $_SESSION['farlex_admin_role'] = (string) ($user['role'] ?? 'editor');
+            farlex_update_admin_user_login((string) $user['id']);
+            farlex_flash('success', 'Welcome back, ' . ($user['full_name'] ?: $user['username']) . '!');
             header('Location: index.php');
             exit;
         }
-        $error = 'Invalid username or password.';
     }
 }
 $csrf = farlex_csrf_token();

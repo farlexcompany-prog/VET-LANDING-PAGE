@@ -9,14 +9,22 @@ function admin_render_header(string $title, string $activeNav = 'products'): voi
     $flash = farlex_flash();
     $inquiryCount = count(farlex_get_inquiries());
     $productCount = count(farlex_get_all_products());
-    $creds = farlex_get_admin_credentials();
-    $username = (string) ($creds['username'] ?? 'admin');
+    $userCount = count(farlex_get_admin_users());
+    $currentUser = farlex_current_admin_user();
+    $username = (string) ($currentUser['username'] ?? 'admin');
+    $fullName = (string) ($currentUser['full_name'] ?? $username);
+    $isSuper = ($currentUser['role'] ?? '') === 'super_admin';
     $navItems = [
         ['id' => 'products', 'href' => 'index.php', 'label' => 'Products', 'icon' => 'fa-boxes-stacked', 'badge' => (string) $productCount],
         ['id' => 'add', 'href' => 'product-form.php', 'label' => 'Upload Product', 'icon' => 'fa-cloud-arrow-up', 'badge' => ''],
+        ['id' => 'import', 'href' => 'import.php', 'label' => 'CSV Sheet Import', 'icon' => 'fa-file-csv', 'badge' => ''],
+        ['id' => 'pages', 'href' => 'pages.php', 'label' => 'Website Pages', 'icon' => 'fa-sitemap', 'badge' => ''],
         ['id' => 'inquiries', 'href' => 'inquiries.php', 'label' => 'Inquiries', 'icon' => 'fa-envelope-open-text', 'badge' => (string) $inquiryCount],
-        ['id' => 'settings', 'href' => 'settings.php', 'label' => 'Settings', 'icon' => 'fa-gear', 'badge' => ''],
     ];
+    if ($isSuper) {
+        $navItems[] = ['id' => 'users', 'href' => 'users.php', 'label' => 'Admin Users', 'icon' => 'fa-user-shield', 'badge' => (string) $userCount];
+    }
+    $navItems[] = ['id' => 'settings', 'href' => 'settings.php', 'label' => 'Settings', 'icon' => 'fa-gear', 'badge' => ''];
     ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -91,8 +99,14 @@ function admin_render_header(string $title, string $activeNav = 'products'): voi
                 </div>
             </nav>
 
-            <div class="p-4 border-t border-white/10 text-xs text-emerald-100/70">
-                Signed in as <strong class="text-white"><?= farlex_e($username) ?></strong>
+            <div class="p-4 border-t border-white/10 text-xs text-emerald-100/75 space-y-1">
+                <div class="font-bold text-white truncate"><?= farlex_e($fullName) ?></div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-[11px] truncate">@<?= farlex_e($username) ?></span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full <?= $isSuper ? 'bg-gold/20 text-gold' : 'bg-white/15 text-emerald-100' ?>">
+                        <?= $isSuper ? 'Super Admin' : 'Editor' ?>
+                    </span>
+                </div>
             </div>
         </aside>
 
@@ -110,6 +124,10 @@ function admin_render_header(string $title, string $activeNav = 'products'): voi
                         <h1 class="font-heading font-extrabold text-lg sm:text-xl text-slate-900 truncate"><?= farlex_e($title) ?></h1>
                     </div>
                     <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <a href="import.php"
+                           class="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-forest bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-2 rounded-lg transition-colors">
+                            <i class="fa-solid fa-file-csv text-emeraldVet"></i> CSV Import
+                        </a>
                         <a href="../index.php" target="_blank" rel="noopener"
                            class="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-forest bg-slate-100 hover:bg-emerald-50 px-3 py-2 rounded-lg transition-colors">
                             <i class="fa-solid fa-globe text-emeraldVet"></i> Live Site

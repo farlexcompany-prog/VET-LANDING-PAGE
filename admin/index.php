@@ -146,9 +146,14 @@ admin_render_header('Product Dashboard', 'products');
         <h2 class="font-heading font-extrabold text-base text-slate-900">
             Products Catalogue <span class="text-xs font-semibold text-slate-400 ml-1">(<?= count($filtered) ?> shown)</span>
         </h2>
-        <a href="product-form.php" class="inline-flex items-center gap-1.5 text-xs font-bold bg-gold hover:bg-gold-light text-forest-dark px-3.5 py-2 rounded-lg transition-colors">
-            <i class="fa-solid fa-cloud-arrow-up"></i> Add / Upload Product
-        </a>
+        <div class="flex items-center gap-2">
+            <a href="import.php" class="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-forest border border-emerald-200 px-3.5 py-2 rounded-lg transition-colors">
+                <i class="fa-solid fa-file-csv text-emeraldVet"></i> CSV Sheet Import
+            </a>
+            <a href="product-form.php" class="inline-flex items-center gap-1.5 text-xs font-bold bg-gold hover:bg-gold-light text-forest-dark px-3.5 py-2 rounded-lg transition-colors">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Add / Upload Product
+            </a>
+        </div>
     </div>
 
     <div class="overflow-x-auto">
