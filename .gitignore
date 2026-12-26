@@ -1,0 +1,14 @@
+# Runtime & sensitive CMS data
+storage/admin.json
+storage/inquiries.json
+storage/sessions/
+
+# Keep uploaded product images local (preserve folder & .htaccess)
+uploads/products/*
+!uploads/products/.htaccess
+
+# Environment & OS files
+.env
+.DS_Store
+Thumbs.db
+*.log
