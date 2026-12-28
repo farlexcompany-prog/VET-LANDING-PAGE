@@ -1,0 +1,74 @@
+name: Validate & Deploy to Hostinger
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: hostinger-deploy
+  cancel-in-progress: false
+
+jobs:
+  php-lint:
+    name: PHP Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: none
+          coverage: none
+      - run: find . -name '*.php' -not -path './.git/*' -exec php -l {} +
+
+  deploy:
+    name: Auto-Deploy to Hostinger
+    needs: php-lint
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Sync site files to Hostinger via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
+          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./
+          server-dir: ${{ secrets.HOSTINGER_FTP_SERVER_DIR }}
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/.github/**
+            **/node_modules/**
+            storage/*.json
+            uploads/products/*.jpg
+            uploads/products/*.jpeg
+            uploads/products/*.png
+            uploads/products/*.gif
+            uploads/products/*.webp
+            uploads/products/*.svg
+            uploads/products/*.JPG
+            uploads/products/*.JPEG
+            uploads/products/*.PNG
+            uploads/products/*.GIF
+            uploads/products/*.WEBP
+            uploads/products/*.SVG
+            sync.sh
+            release-to-main.sh
+            *.zip
+            *.tar.gz
+            *.sql
+            *.md
+            *.log
+            .DS_Store
+            Thumbs.db
